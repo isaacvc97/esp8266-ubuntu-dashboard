@@ -13,37 +13,58 @@ from pathlib import Path
 from flask import Flask, jsonify, request
 import requests
 
+
+def load_env_file(env_path: Path) -> None:
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+CONFIG_DIR = Path.home() / ".config" / "esp-dashboard"
+load_env_file(Path(".env"))
+load_env_file(CONFIG_DIR / ".env")
+
 app = Flask(__name__)
 
 # --- RUTAS Y CONFIGURACION ---
-PROJECTS_DIR = Path.home() / "proyectos"
-OPENCODE_DIR = Path.home() / ".local" / "share" / "opencode"
+PROJECTS_DIR = Path(os.path.expanduser(os.getenv("PROJECTS_DIR", "~/proyectos")))
+OPENCODE_DIR = Path(os.path.expanduser(os.getenv("OPENCODE_DIR", "~/.local/share/opencode")))
+SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
+SERVER_PORT = int(os.getenv("SERVER_PORT", "5000"))
 
 # --- GMAIL IMAP ---
 IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
-IMAP_USER = os.getenv("IMAP_USER", "isaacvc97@gmail.com")
-IMAP_PASS = os.getenv("IMAP_PASS", "udqcvvombhxsdcqx")
+IMAP_USER = os.getenv("IMAP_USER", "")
+IMAP_PASS = os.getenv("IMAP_PASS", "")
 
 # --- GOOGLE CALENDAR (.ics) ---
-GOOGLE_CAL_ICS_URL = os.getenv("GOOGLE_CAL_ICS_URL", "https://calendar.google.com/calendar/ical/isaacvc97%40gmail.com/private-cac2802b972689c5b634e58ddc1fd89f/basic.ics")
-CAL_CACHE_TTL = 45
+GOOGLE_CAL_ICS_URL = os.getenv("GOOGLE_CAL_ICS_URL", "")
+CAL_CACHE_TTL = int(os.getenv("CAL_CACHE_TTL", "45"))
 _cal_cache = {"ts": 0.0, "data": {"today_count": "0", "next": "Sin eventos", "time": "--:--", "alert": False}}
 
 # --- CLIMA (Playas, Guayas) ---
 WEATHER_LAT = float(os.getenv("WEATHER_LAT", "-2.6319"))
 WEATHER_LON = float(os.getenv("WEATHER_LON", "-80.3881"))
-WEATHER_CACHE_TTL = 600
+WEATHER_CACHE_TTL = int(os.getenv("WEATHER_CACHE_TTL", "600"))
 _weather_cache = {
     "ts": 0.0,
     "data": {"temp": "--C", "desc": "Sin datos", "sub": "--", "icon": "clear"},
 }
 
 # --- CORREO ---
+MAIL_CACHE_TTL = int(os.getenv("MAIL_CACHE_TTL", "45"))
 _mail_cache = {
     "ts": 0.0,
     "data": {"unread": "0", "today": "0", "sender": "Nadie", "top": "Sin correos"},
 }
-MAIL_CACHE_TTL = 45
 
 
 def decode_mime_words(raw_val: str) -> str:
@@ -91,8 +112,6 @@ def get_opencode_stats() -> dict:
                     cnt = cur.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
                     if cnt == 0:
                         continue
-                    cols = [c[1] for c in cur.execute(f"PRAGMA table_info({tbl})")]
-                    # Si hay alguna fila en tablas de mensajes o sesiones, intenta leer campos conocidos
                     if any(k in tbl.lower() for k in ("msg", "message", "session", "part")):
                         sample = cur.execute(f"SELECT * FROM {tbl} ORDER BY rowid DESC LIMIT 1").fetchone()
                         if sample:
@@ -339,6 +358,8 @@ def get_media_status() -> dict:
 def launch_desktop(cmd_list: list[str]) -> None:
     env = os.environ.copy()
     env.setdefault("DISPLAY", ":0")
+    uid = os.getuid()
+    env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{uid}")
     subprocess.Popen(cmd_list, env=env)
 
 
@@ -382,12 +403,13 @@ def action():
         launch_desktop(["xdg-open", "https://www.google.com/search?q=clima+playas+ecuador"])
         return jsonify({"ok": True, "opened": "weather"})
     if view == "media":
+        cmd = item if item in ("play-pause", "next", "previous") else "play-pause"
         if shutil.which("playerctl"):
-            subprocess.run(["playerctl", "play-pause"], timeout=1.5)
-        return jsonify({"ok": True, "action": "play-pause"})
+            subprocess.run(["playerctl", cmd], timeout=1.5)
+        return jsonify({"ok": True, "action": cmd})
 
     return jsonify({"ok": False, "error": "unknown view"}), 400
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    app.run(host=SERVER_HOST, port=SERVER_PORT, threaded=True)
