@@ -18,10 +18,13 @@ Mini *dashboard* de escritorio basado en **IDEASPARK ESP8266 NodeMCU (ESP-12E, C
 5. **Media (`playerctl`):** muestra estado (`Reproduciendo` / `Pausado`), título y artista; permanece fija mientras hay reproducción activa y permite `Play/Pausa`.
 6. **Pomodoro:** ciclos de `25:00` de trabajo y `05:00` de descanso con alerta de descanso.
 7. **Equipo:** muestra IP del ESP8266, señal WiFi (`dBm`), antigüedad de lectura y porcentaje de batería.
-8. **OTA:** muestra IP y *hostname* para subir actualizaciones de firmware por WiFi desde Arduino IDE.
+8. **OTA:** muestra IP y *hostname* para subir actualizaciones de firmware por WiFi desde VS Code / PlatformIO o Arduino IDE.
 
 ## Instalación rápida
 
 ```bash
+rm -rf ~/.local/share/esp-dashboard/.venv .venv
 chmod +x install.sh
-./install.sh
+./install.sh server.py
+nano ~/.config/esp-dashboard/.env
+systemctl --user restart esp-dashboard.service
